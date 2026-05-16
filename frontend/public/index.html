@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Balance Solver</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <h1>Balance Solver</h1>
+        <p>Квадратичная балансировка потоков по узлам</p>
+      </div>
+      <div class="actions">
+        <button type="button" class="secondary" id="load-test-1">Test 1</button>
+        <button type="button" class="secondary" id="load-test-2">Test 2</button>
+        <button type="button" id="solve-button">Рассчитать</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="workspace" aria-labelledby="flows-title">
+        <div class="section-head">
+          <div>
+            <h2 id="flows-title">Потоки</h2>
+            <p>Знак баланса: входящие в узел минус исходящие из узла.</p>
+          </div>
+          <button type="button" class="secondary" id="add-flow">Добавить поток</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Откуда</th>
+                <th>Куда</th>
+                <th>Значение</th>
+                <th>Допуск</th>
+                <th>Мин.</th>
+                <th>Макс.</th>
+                <th>Активен</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="flows-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <aside class="side">
+        <section aria-labelledby="nodes-title">
+          <div class="section-head compact">
+            <h2 id="nodes-title">Узлы баланса</h2>
+            <button type="button" class="secondary" id="sync-nodes">Обновить</button>
+          </div>
+          <div id="nodes-list" class="nodes"></div>
+        </section>
+
+        <section aria-labelledby="status-title">
+          <h2 id="status-title">Статус</h2>
+          <div class="status" id="status">Готово к расчету</div>
+        </section>
+      </aside>
+
+      <section class="workspace" aria-labelledby="result-title">
+        <div class="section-head">
+          <div>
+            <h2 id="result-title">Результат</h2>
+            <p>После расчета значения обновятся по ответу контроллера.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Откуда</th>
+                <th>Куда</th>
+                <th>Исходное</th>
+                <th>Расчетное</th>
+                <th>Отклонение</th>
+              </tr>
+            </thead>
+            <tbody id="results-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <aside class="side">
+        <section aria-labelledby="json-title">
+          <h2 id="json-title">JSON запроса</h2>
+          <pre id="json-preview"></pre>
+        </section>
+      </aside>
+    </main>
+
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

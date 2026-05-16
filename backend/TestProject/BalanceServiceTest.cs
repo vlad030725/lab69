@@ -1,0 +1,58 @@
+using WebAPI.Models;
+using WebAPI.Services;
+
+namespace TestProject
+{
+    public class BalanceServiceTest
+    {
+        [Fact]
+        public void Solve_Test1_ReturnsBalancedFlows()
+        {
+            var service = new BalanceService();
+            var response = service.Solve(TestData.Test1Request());
+
+            Assert.Equal(7, response.BalancedFlows.Count);
+            Assert.All(response.BalancedFlows, flow =>
+            {
+                Assert.InRange(flow.Value, flow.Min, flow.Max);
+            });
+
+            Assert.Equal(10.055612, GetValue(response, "X1"), 6);
+            Assert.Equal(3.014475, GetValue(response, "X2"), 6);
+            Assert.Equal(7.041138, GetValue(response, "X3"), 6);
+            Assert.Equal(1.982255, GetValue(response, "X4"), 6);
+            Assert.Equal(5.058883, GetValue(response, "X5"), 6);
+            Assert.Equal(4.067258, GetValue(response, "X6"), 6);
+            Assert.Equal(0.991625, GetValue(response, "X7"), 6);
+
+            Assert.Equal(0, Balance(response, "N1"), 6);
+            Assert.Equal(0, Balance(response, "N2"), 6);
+            Assert.Equal(0, Balance(response, "N3"), 6);
+        }
+
+        private static double GetValue(BalanceResponse response, string id)
+        {
+            return response.BalancedFlows.Single(flow => flow.Id == id).Value;
+        }
+
+        private static double Balance(BalanceResponse response, string node)
+        {
+            return response.BalancedFlows.Sum(flow =>
+            {
+                var coefficient = 0.0;
+
+                if (flow.To == node)
+                {
+                    coefficient += 1.0;
+                }
+
+                if (flow.From == node)
+                {
+                    coefficient -= 1.0;
+                }
+
+                return coefficient * flow.Value;
+            });
+        }
+    }
+}
