@@ -219,7 +219,8 @@ input[type="checkbox"] {
   background: var(--surface-2);
 }
 
-.status {
+.status,
+.global-test {
   margin-top: 12px;
   min-height: 44px;
   border-left: 4px solid var(--accent);
@@ -227,8 +228,31 @@ input[type="checkbox"] {
   background: var(--surface-2);
 }
 
-.status.error {
+.status.error,
+.global-test.error {
   border-left-color: var(--danger);
+}
+
+.global-test dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.global-test div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.global-test dt {
+  color: var(--muted);
+}
+
+.global-test dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
 }
 
 pre {

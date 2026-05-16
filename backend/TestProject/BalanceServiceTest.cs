@@ -28,6 +28,13 @@ namespace TestProject
             Assert.Equal(0, Balance(response, "N1"), 6);
             Assert.Equal(0, Balance(response, "N2"), 6);
             Assert.Equal(0, Balance(response, "N3"), 6);
+
+            Assert.NotNull(response.GlobalTest);
+            Assert.Equal(3, response.GlobalTest.DegreeOfFreedom);
+            Assert.True(response.GlobalTest.Passed);
+            Assert.Equal(1.212958, response.GlobalTest.Original, 6);
+            Assert.Equal(7.814728, response.GlobalTest.Limit, 6);
+            Assert.Equal(0.155214, response.GlobalTest.Normalized, 6);
         }
 
         private static double GetValue(BalanceResponse response, string id)

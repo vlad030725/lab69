@@ -34,6 +34,7 @@ const nodesList = document.querySelector("#nodes-list");
 const resultsBody = document.querySelector("#results-body");
 const jsonPreview = document.querySelector("#json-preview");
 const statusBox = document.querySelector("#status");
+const globalTestBox = document.querySelector("#global-test");
 
 document.querySelector("#load-test-1").addEventListener("click", () => loadExample("test1"));
 document.querySelector("#load-test-2").addEventListener("click", () => loadExample("test2"));
@@ -43,8 +44,8 @@ document.querySelector("#solve-button").addEventListener("click", solve);
 
 render();
 
-function flow(id, from, to, value, tolerance, min = 0, max = 10000, active = true) {
-  return { id, from, to, value, tolerance, min, max, active };
+function flow(id, from, to, value, tolerance, min = 0, max = 10000, active = true, isMeasured = true) {
+  return { id, from, to, value, tolerance, min, max, active, isMeasured };
 }
 
 function loadExample(name) {
@@ -104,10 +105,12 @@ async function solve() {
     lastResult = data;
     setStatus(data.status || "Расчет завершен", isErrorStatus(data.status));
     renderResults();
+    renderGlobalTest();
   } catch (error) {
     lastResult = null;
     setStatus(`Ошибка запроса: ${error instanceof Error ? error.message : "неизвестная ошибка"}`, true);
     renderResults();
+    renderGlobalTest();
   }
 }
 
@@ -115,6 +118,7 @@ function render() {
   renderFlows();
   renderNodes();
   renderResults();
+  renderGlobalTest();
   renderJson();
 }
 
@@ -132,6 +136,7 @@ function renderFlows() {
       cell(input("number", item.min, value => item.min = numberOrZero(value), "0.001")),
       cell(input("number", item.max, value => item.max = numberOrZero(value), "0.001")),
       cell(checkbox(item.active, checked => item.active = checked)),
+      cell(checkbox(item.isMeasured, checked => item.isMeasured = checked)),
       actionCell(index)
     );
     flowsBody.append(row);
@@ -184,6 +189,27 @@ function renderResults() {
   });
 }
 
+function renderGlobalTest() {
+  const test = lastResult?.globalTest;
+
+  if (!test) {
+    globalTestBox.textContent = "Расчет еще не выполнялся";
+    globalTestBox.classList.remove("error");
+    return;
+  }
+
+  globalTestBox.classList.toggle("error", !test.passed);
+  globalTestBox.innerHTML = `
+    <dl>
+      <div><dt>GTst</dt><dd>${formatNumber(test.normalized)}</dd></div>
+      <div><dt>GT original</dt><dd>${formatNumber(test.original)}</dd></div>
+      <div><dt>Предел</dt><dd>${formatNumber(test.limit)}</dd></div>
+      <div><dt>Степени свободы</dt><dd>${test.degreeOfFreedom}</dd></div>
+      <div><dt>Вывод</dt><dd>${test.passed ? "Пройден" : "Не пройден"}</dd></div>
+    </dl>
+  `;
+}
+
 function renderJson() {
   jsonPreview.textContent = JSON.stringify(buildRequest(), null, 2);
 }
@@ -198,7 +224,8 @@ function buildRequest() {
       tolerance: Number(item.tolerance),
       min: Number(item.min),
       max: Number(item.max),
-      active: Boolean(item.active)
+      active: Boolean(item.active),
+      isMeasured: Boolean(item.isMeasured)
     })),
     balanceNodes: [...state.balanceNodes]
   };
@@ -225,6 +252,7 @@ function input(type, value, onChange, step) {
     syncNodes(false);
     renderNodes();
     renderResults();
+    renderGlobalTest();
     renderJson();
   });
 
@@ -239,6 +267,7 @@ function checkbox(value, onChange) {
     onChange(element.checked);
     lastResult = null;
     renderResults();
+    renderGlobalTest();
     renderJson();
   });
   return element;

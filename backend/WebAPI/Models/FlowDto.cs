@@ -11,5 +11,6 @@
         public double Max { get; set; } = 10000;
 
         public bool Active { get; set; } = true;
+        public bool IsMeasured { get; set; } = true;
     }
 }
