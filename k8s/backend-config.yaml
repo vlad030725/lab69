@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: balance-config
+data:
+  ASPNETCORE_ENVIRONMENT: "Production"
+  SOLVER_URL: "http://solver-service:8080"
+  POSTGRES_DB: "balance_lab"
+  POSTGRES_USER: "postgres"
