@@ -18,6 +18,7 @@ const resultsBody = document.querySelector("#results-body");
 const jsonPreview = document.querySelector("#json-preview");
 const statusBox = document.querySelector("#status");
 const globalTestBox = document.querySelector("#global-test");
+const gedBox = document.querySelector("#ged-result");
 
 plantSelect.addEventListener("change", async () => {
   await loadPlant(Number(plantSelect.value));
@@ -134,6 +135,7 @@ async function solveVisibleRequest() {
 
   renderResults();
   renderGlobalTest();
+  renderGed();
   renderJson();
 }
 
@@ -237,6 +239,7 @@ function render() {
   renderFlows();
   renderResults();
   renderGlobalTest();
+  renderGed();
   renderJson();
 }
 
@@ -375,6 +378,34 @@ function renderGlobalTest() {
   `;
 }
 
+function renderGed() {
+  const ged = state.result?.grossErrorDetection;
+
+  if (!ged) {
+    gedBox.textContent = "Расчет еще не выполнялся";
+    gedBox.classList.remove("error");
+    return;
+  }
+
+  if (!ged.hasSuspectedError) {
+    gedBox.textContent = "Грубая ошибка измерения не обнаружена";
+    gedBox.classList.remove("error");
+    return;
+  }
+
+  const candidate = ged.candidates?.find(item => item.isSuspected) ?? ged.candidates?.[0];
+  gedBox.classList.add("error");
+  gedBox.innerHTML = `
+    <dl>
+      <div><dt>Потоки</dt><dd>${(ged.suspectedFlowIds?.length ? ged.suspectedFlowIds : [ged.suspectedFlowId]).join(", ")}</dd></div>
+      <div><dt>GED score</dt><dd>${formatNumber(candidate.detectionScore)}</dd></div>
+      <div><dt>Поправка</dt><dd>${formatSigned(candidate.adjustment)}</dd></div>
+      <div><dt>Норм. поправка</dt><dd>${formatNumber(candidate.normalizedAdjustment)}</dd></div>
+      <div><dt>GTst без него</dt><dd>${formatNumber(candidate.globalTestAfterExclusion)}</dd></div>
+    </dl>
+  `;
+}
+
 function renderJson() {
   jsonPreview.textContent = JSON.stringify(state.request, null, 2);
 }
@@ -386,6 +417,7 @@ function updateFlow(index, patch) {
   state.hasUnsavedChanges = true;
   renderResults();
   renderGlobalTest();
+  renderGed();
   renderJson();
 }
 

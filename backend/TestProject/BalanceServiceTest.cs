@@ -37,6 +37,38 @@ namespace TestProject
             Assert.Equal(0.155214, response.GlobalTest.Normalized, 6);
         }
 
+        [Fact]
+        public void Solve_GrossMeasurementError_ReturnsSuspiciousFlow()
+        {
+            var service = new BalanceService();
+            var response = service.Solve(TestData.Test1WithGrossMeasurementError());
+
+            Assert.NotNull(response.GlobalTest);
+            Assert.False(response.GlobalTest.Passed);
+
+            Assert.NotNull(response.GrossErrorDetection);
+            Assert.True(response.GrossErrorDetection.Performed);
+            Assert.True(response.GrossErrorDetection.HasSuspectedError);
+            Assert.Equal("X2", response.GrossErrorDetection.SuspectedFlowId);
+            Assert.NotEmpty(response.GrossErrorDetection.Candidates);
+            Assert.True(response.GrossErrorDetection.BestGlobalTestAfterExclusion < response.GrossErrorDetection.OriginalGlobalTest);
+        }
+
+        [Fact]
+        public void Solve_MultipleGrossMeasurementErrors_ReturnsMultipleSuspiciousFlows()
+        {
+            var service = new BalanceService();
+            var response = service.Solve(TestData.Test1WithMultipleGrossMeasurementErrors());
+
+            Assert.NotNull(response.GlobalTest);
+            Assert.False(response.GlobalTest.Passed);
+
+            Assert.NotNull(response.GrossErrorDetection);
+            Assert.True(response.GrossErrorDetection.HasSuspectedError);
+            Assert.True(response.GrossErrorDetection.SuspectedFlowIds.Count >= 2);
+            Assert.Contains("X2", response.GrossErrorDetection.SuspectedFlowIds);
+        }
+
         private static double GetValue(BalanceResponse response, string id)
         {
             return response.BalancedFlows.Single(flow => flow.Id == id).Value;

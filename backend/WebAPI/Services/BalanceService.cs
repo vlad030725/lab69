@@ -57,6 +57,12 @@ namespace WebAPI.Services
                     response.BalancedFlows[activeFlows[i].Index].Value = solution[i];
                 }
 
+                response.GrossErrorDetection = CalculateGrossErrorDetection(
+                    request.Flows,
+                    response.BalancedFlows,
+                    balanceNodes,
+                    response.GlobalTest);
+
                 response.Status = "Оптимальное решение найдено";
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
@@ -167,6 +173,170 @@ namespace WebAPI.Services
                 Passed = normalized <= 1.0,
                 Residuals = residuals.ToList()
             };
+        }
+
+        private static GrossErrorDetectionResult CalculateGrossErrorDetection(
+            IReadOnlyList<FlowDto> flows,
+            IReadOnlyList<FlowDto> balancedFlows,
+            IReadOnlyList<string> balanceNodes,
+            GlobalTestResult globalTest)
+        {
+            var result = new GrossErrorDetectionResult
+            {
+                Performed = true,
+                OriginalGlobalTest = globalTest.Normalized,
+                BestGlobalTestAfterExclusion = globalTest.Normalized
+            };
+
+            if (globalTest.Passed)
+            {
+                return result;
+            }
+
+            var std = BuildStandardDeviations(flows);
+            var a = Matrix<double>.Build.DenseOfArray(BuildBalanceMatrix(flows, balanceNodes));
+            var x0 = Vector<double>.Build.Dense(flows.Select(flow => flow.Value).ToArray());
+            var sigma = Matrix<double>.Build.DenseDiagonal(flows.Count, flows.Count, i => std[i] * std[i]);
+            var residuals = a * x0;
+            var residualCovarianceInverse = (a * sigma * a.Transpose()).PseudoInverse();
+
+            for (var i = 0; i < flows.Count; i++)
+            {
+                if (!flows[i].Active || !flows[i].IsMeasured)
+                {
+                    continue;
+                }
+
+                var candidateFlows = flows.Select(CloneFlow).ToList();
+                candidateFlows[i].IsMeasured = false;
+                var testWithoutMeasurement = CalculateGlobalTest(candidateFlows, balanceNodes);
+                var adjustment = balancedFlows[i].Value - flows[i].Value;
+                var balanceColumn = a.Column(i);
+                var detectionDenominator = Math.Sqrt(balanceColumn.DotProduct(residualCovarianceInverse * balanceColumn));
+                var detectionScore = detectionDenominator == 0.0
+                    ? 0.0
+                    : Math.Abs(balanceColumn.DotProduct(residualCovarianceInverse * residuals)) / detectionDenominator;
+
+                result.Candidates.Add(new GrossErrorCandidate
+                {
+                    FlowId = flows[i].Id,
+                    Value = flows[i].Value,
+                    BalancedValue = balancedFlows[i].Value,
+                    Adjustment = adjustment,
+                    StandardDeviation = std[i],
+                    NormalizedAdjustment = std[i] == 0.0 ? 0.0 : Math.Abs(adjustment) / std[i],
+                    DetectionScore = detectionScore,
+                    GlobalTestAfterExclusion = testWithoutMeasurement.Normalized,
+                    Improvement = globalTest.Normalized - testWithoutMeasurement.Normalized
+                });
+            }
+
+            result.Candidates = result.Candidates
+                .OrderByDescending(candidate => candidate.DetectionScore)
+                .ThenBy(candidate => candidate.GlobalTestAfterExclusion)
+                .ToList();
+
+            var best = result.Candidates.FirstOrDefault();
+            if (best is null)
+            {
+                return result;
+            }
+
+            best.IsSuspected = best.DetectionScore > 0.0;
+            result.HasSuspectedError = best.IsSuspected;
+            result.SuspectedFlowId = best.IsSuspected ? best.FlowId : null;
+            result.BestGlobalTestAfterExclusion = best.GlobalTestAfterExclusion;
+
+            if (result.HasSuspectedError)
+            {
+                result.SuspectedFlowIds = DetectMultipleGrossErrors(flows, balanceNodes, globalTest);
+            }
+
+            return result;
+        }
+
+        private static List<string> DetectMultipleGrossErrors(
+            IReadOnlyList<FlowDto> flows,
+            IReadOnlyList<string> balanceNodes,
+            GlobalTestResult initialGlobalTest)
+        {
+            var workingFlows = flows.Select(CloneFlow).ToList();
+            var result = new List<string>();
+            var currentTest = initialGlobalTest;
+            var maxIterations = workingFlows.Count(flow => flow.Active && flow.IsMeasured);
+
+            for (var iteration = 0; iteration < maxIterations && !currentTest.Passed; iteration++)
+            {
+                var candidate = FindBestGrossErrorCandidate(workingFlows, balanceNodes, currentTest);
+
+                if (candidate is null || candidate.DetectionScore <= 0.0)
+                {
+                    break;
+                }
+
+                var flow = workingFlows.FirstOrDefault(item => item.Id == candidate.FlowId);
+
+                if (flow is null || result.Contains(flow.Id, StringComparer.OrdinalIgnoreCase))
+                {
+                    break;
+                }
+
+                result.Add(flow.Id);
+                flow.IsMeasured = false;
+                currentTest = CalculateGlobalTest(workingFlows, balanceNodes);
+            }
+
+            return result;
+        }
+
+        private static GrossErrorCandidate? FindBestGrossErrorCandidate(
+            IReadOnlyList<FlowDto> flows,
+            IReadOnlyList<string> balanceNodes,
+            GlobalTestResult globalTest)
+        {
+            var std = BuildStandardDeviations(flows);
+            var a = Matrix<double>.Build.DenseOfArray(BuildBalanceMatrix(flows, balanceNodes));
+            var x0 = Vector<double>.Build.Dense(flows.Select(flow => flow.Value).ToArray());
+            var sigma = Matrix<double>.Build.DenseDiagonal(flows.Count, flows.Count, i => std[i] * std[i]);
+            var residuals = a * x0;
+            var residualCovarianceInverse = (a * sigma * a.Transpose()).PseudoInverse();
+            GrossErrorCandidate? best = null;
+
+            for (var i = 0; i < flows.Count; i++)
+            {
+                if (!flows[i].Active || !flows[i].IsMeasured)
+                {
+                    continue;
+                }
+
+                var candidateFlows = flows.Select(CloneFlow).ToList();
+                candidateFlows[i].IsMeasured = false;
+                var testWithoutMeasurement = CalculateGlobalTest(candidateFlows, balanceNodes);
+                var balanceColumn = a.Column(i);
+                var detectionDenominator = Math.Sqrt(balanceColumn.DotProduct(residualCovarianceInverse * balanceColumn));
+                var detectionScore = detectionDenominator == 0.0
+                    ? 0.0
+                    : Math.Abs(balanceColumn.DotProduct(residualCovarianceInverse * residuals)) / detectionDenominator;
+                var candidate = new GrossErrorCandidate
+                {
+                    FlowId = flows[i].Id,
+                    Value = flows[i].Value,
+                    StandardDeviation = std[i],
+                    DetectionScore = detectionScore,
+                    GlobalTestAfterExclusion = testWithoutMeasurement.Normalized,
+                    Improvement = globalTest.Normalized - testWithoutMeasurement.Normalized
+                };
+
+                if (best is null
+                    || candidate.DetectionScore > best.DetectionScore
+                    || candidate.DetectionScore == best.DetectionScore
+                    && candidate.GlobalTestAfterExclusion < best.GlobalTestAfterExclusion)
+                {
+                    best = candidate;
+                }
+            }
+
+            return best;
         }
 
         private static double[] BuildStandardDeviations(IReadOnlyList<FlowDto> flows)
