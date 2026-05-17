@@ -25,7 +25,8 @@ body {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
 }
 
@@ -62,10 +63,25 @@ button.danger {
   background: #fff7f5;
 }
 
+button.text-danger {
+  width: auto;
+  padding: 0 12px;
+}
+
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+select:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--focus) 45%, transparent);
   outline-offset: 1px;
+}
+
+select {
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0 10px;
+  color: var(--text);
+  background: var(--surface);
 }
 
 .topbar {
@@ -100,7 +116,8 @@ p {
 }
 
 .actions,
-.section-head {
+.section-head,
+.save-period {
   display: flex;
   gap: 10px;
   align-items: center;
@@ -196,10 +213,66 @@ input[type="number"] {
   background: #ffffff;
 }
 
+.save-period {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.save-period input {
+  width: 220px;
+}
+
 input[type="checkbox"] {
   width: 18px;
   height: 18px;
   accent-color: var(--accent);
+}
+
+.diagram {
+  overflow-x: auto;
+  padding: 14px 16px;
+}
+
+.diagram svg {
+  display: block;
+  width: min(100%, 980px);
+  min-width: 680px;
+  height: auto;
+  max-height: 300px;
+}
+
+.flow-line {
+  stroke: #50616d;
+  stroke-width: 2.75;
+}
+
+.flow-label {
+  fill: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: #ffffff;
+  stroke-width: 5px;
+}
+
+.node {
+  fill: #ffffff;
+  stroke: #8ca0ac;
+  stroke-width: 2;
+}
+
+.balance-node {
+  fill: #e5f4f1;
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.node-label {
+  fill: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  text-anchor: middle;
 }
 
 .nodes {

@@ -5,15 +5,19 @@ obj/
 **/obj/
 
 # Local test/build artifacts
+backend/_codex*/
 backend/_codex_test_bin/
 backend/_codex_test_obj/
 backend/_codex_test_out/
+_codex*/
 TestResults/
 **/TestResults/
 
 # Visual Studio / Rider
 .vs/
+**/.vs/
 .idea/
+.vscode/
 *.suo
 *.user
 *.userosscache
@@ -45,6 +49,16 @@ pnpm-debug.log*
 .env
 .env.*
 !.env.example
+appsettings.Development.json
+**/appsettings.Development.json
+*.local.json
+
+# Local databases / dumps
+*.db
+*.sqlite
+*.sqlite3
+*.bak
+*.dump
 
 # OS/editor noise
 .DS_Store

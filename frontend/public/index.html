@@ -10,23 +10,51 @@
     <header class="topbar">
       <div>
         <h1>Balance Solver</h1>
-        <p>Квадратичная балансировка потоков по узлам</p>
+        <p>Модели Test 1/Test 2, периоды измерений и расчет баланса</p>
       </div>
       <div class="actions">
-        <button type="button" class="secondary" id="load-test-1">Test 1</button>
-        <button type="button" class="secondary" id="load-test-2">Test 2</button>
+        <select id="plant-select" aria-label="Модель завода"></select>
+        <select id="period-select" aria-label="Период датчиков"></select>
         <button type="button" id="solve-button">Рассчитать</button>
+        <button type="button" class="secondary" id="save-calculation">Сохранить расчет</button>
+        <button type="button" class="danger text-danger" id="delete-period">Удалить период</button>
       </div>
     </header>
 
     <main class="layout">
+      <section class="workspace" aria-labelledby="scheme-title">
+        <div class="section-head">
+          <div>
+            <h2 id="scheme-title">Схема завода</h2>
+            <p>Схема задается выбранной моделью и не редактируется в периодах.</p>
+          </div>
+        </div>
+        <div id="plant-diagram" class="diagram"></div>
+      </section>
+
+      <aside class="side">
+        <section aria-labelledby="nodes-title">
+          <h2 id="nodes-title">Узлы баланса</h2>
+          <div id="nodes-list" class="nodes"></div>
+        </section>
+
+        <section aria-labelledby="status-title">
+          <h2 id="status-title">Статус</h2>
+          <div class="status" id="status">Загрузка данных...</div>
+        </section>
+
+        <section aria-labelledby="global-test-title">
+          <h2 id="global-test-title">Глобальный тест</h2>
+          <div class="global-test" id="global-test">Расчет еще не выполнялся</div>
+        </section>
+      </aside>
+
       <section class="workspace" aria-labelledby="flows-title">
         <div class="section-head">
           <div>
-            <h2 id="flows-title">Потоки</h2>
-            <p>Знак баланса: входящие в узел минус исходящие из узла.</p>
+            <h2 id="flows-title">Данные периода</h2>
+            <p>ID, направление и ограничения берутся из модели; в периоде меняются только показания датчиков.</p>
           </div>
-          <button type="button" class="secondary" id="add-flow">Добавить поток</button>
         </div>
 
         <div class="table-wrap">
@@ -42,7 +70,6 @@
                 <th>Макс.</th>
                 <th>Активен</th>
                 <th>Измерен</th>
-                <th></th>
               </tr>
             </thead>
             <tbody id="flows-body"></tbody>
@@ -51,22 +78,9 @@
       </section>
 
       <aside class="side">
-        <section aria-labelledby="nodes-title">
-          <div class="section-head compact">
-            <h2 id="nodes-title">Узлы баланса</h2>
-            <button type="button" class="secondary" id="sync-nodes">Обновить</button>
-          </div>
-          <div id="nodes-list" class="nodes"></div>
-        </section>
-
-        <section aria-labelledby="status-title">
-          <h2 id="status-title">Статус</h2>
-          <div class="status" id="status">Готово к расчету</div>
-        </section>
-
-        <section aria-labelledby="global-test-title">
-          <h2 id="global-test-title">Глобальный тест</h2>
-          <div class="global-test" id="global-test">Расчет еще не выполнялся</div>
+        <section aria-labelledby="json-title">
+          <h2 id="json-title">JSON для solver-а</h2>
+          <pre id="json-preview"></pre>
         </section>
       </aside>
 
@@ -74,7 +88,7 @@
         <div class="section-head">
           <div>
             <h2 id="result-title">Результат</h2>
-            <p>После расчета значения обновятся по ответу контроллера.</p>
+            <p>Кнопка сохранения записывает последний расчет как новый период выбранной модели.</p>
           </div>
         </div>
         <div class="table-wrap">
@@ -93,13 +107,6 @@
           </table>
         </div>
       </section>
-
-      <aside class="side">
-        <section aria-labelledby="json-title">
-          <h2 id="json-title">JSON запроса</h2>
-          <pre id="json-preview"></pre>
-        </section>
-      </aside>
     </main>
 
     <script src="/app.js" type="module"></script>

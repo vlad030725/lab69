@@ -4,7 +4,7 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const port = Number(process.env.PORT ?? 3000);
-const backendUrl = new URL(process.env.BACKEND_URL ?? "http://127.0.0.1:5205");
+const backendUrl = new URL(process.env.BACKEND_URL ?? "http://127.0.0.1:5300");
 const root = fileURLToPath(new URL("public/", import.meta.url));
 
 const contentTypes = {
