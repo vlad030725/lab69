@@ -82,6 +82,57 @@ namespace TestProject
             }
         }
 
+        [Fact]
+        public void Solve_NullRequest_ThrowsArgumentNullException()
+        {
+            var service = new BalanceService();
+            Assert.Throws<ArgumentNullException>(() => service.Solve(null!));
+        }
+
+        [Fact]
+        public void Solve_EmptyFlows_ReturnsInsufficientData()
+        {
+            var service = new BalanceService();
+            var request = new BalanceRequest
+            {
+                Flows = [],
+                BalanceNodes = ["N1"]
+            };
+
+            var response = service.Solve(request);
+            Assert.Equal("Недостаточно данных для расчета", response.Status);
+        }
+
+        [Fact]
+        public void Solve_EmptyNodes_ReturnsInsufficientData()
+        {
+            var service = new BalanceService();
+            var request = new BalanceRequest
+            {
+                Flows = [new FlowDto { Id = "X1", From = "A", To = "B", Value = 10, Active = true }],
+                BalanceNodes = []
+            };
+
+            var response = service.Solve(request);
+            Assert.Equal("Недостаточно данных для расчета", response.Status);
+        }
+
+        [Fact]
+        public void BalanceController_Solve_WithLogging_ReturnsOk()
+        {
+            var loggerService = Microsoft.Extensions.Logging.Abstractions.NullLogger<BalanceService>.Instance;
+            var loggerController = Microsoft.Extensions.Logging.Abstractions.NullLogger<WebAPI.Controllers.BalanceController>.Instance;
+
+            var service = new BalanceService(loggerService);
+            var controller = new WebAPI.Controllers.BalanceController(service, loggerController);
+
+            var actionResult = controller.Solve(TestData.Test1Request());
+            var okResult = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(actionResult.Result);
+            var balanceResponse = Assert.IsType<BalanceResponse>(okResult.Value);
+
+            Assert.Equal("Оптимальное решение найдено", balanceResponse.Status);
+        }
+
         private static double GetValue(BalanceResponse response, string id)
         {
             return response.BalancedFlows.Single(flow => flow.Id == id).Value;

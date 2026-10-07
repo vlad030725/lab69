@@ -1,14 +1,21 @@
 using Accord.Math.Optimization;
 using MathNet.Numerics.Distributions;
 using MathNet.Numerics.LinearAlgebra;
+using Microsoft.Extensions.Logging;
 using WebAPI.Models;
 
 namespace WebAPI.Services
 {
     public class BalanceService : IBalanceService
     {
+        private readonly ILogger<BalanceService>? _logger;
         private const double ToleranceToStdCoefficient = 1.96;
         private const double Alpha = 0.05;
+
+        public BalanceService(ILogger<BalanceService>? logger = null)
+        {
+            _logger = logger;
+        }
 
         public BalanceResponse Solve(BalanceRequest request)
         {
@@ -31,12 +38,16 @@ namespace WebAPI.Services
 
             if (activeFlows.Count == 0 || balanceNodes.Count == 0)
             {
+                _logger?.LogWarning("Недостаточно данных для расчета: активных потоков = {ActiveCount}, узлов = {NodeCount}",
+                    activeFlows.Count, balanceNodes.Count);
                 response.Status = "Недостаточно данных для расчета";
                 return response;
             }
 
             try
             {
+                _logger?.LogDebug("Запуск расчета баланса: {ActiveCount} активных потоков, {NodeCount} балансовых узлов",
+                    activeFlows.Count, balanceNodes.Count);
                 var x0 = activeFlows.Select(item => item.Flow.Value).ToArray();
                 var tols = activeFlows.Select(item => item.Flow.Tolerance).ToArray();
                 var aeq = BuildBalanceMatrix(activeFlows.Select(item => item.Flow).ToList(), balanceNodes);
@@ -63,10 +74,19 @@ namespace WebAPI.Services
                     balanceNodes,
                     response.GlobalTest);
 
+                if (response.GrossErrorDetection?.HasSuspectedError == true)
+                {
+                    _logger?.LogWarning("Обнаружена грубая погрешность измерений. Подозреваемые потоки: {FlowIds}",
+                        string.Join(", ", response.GrossErrorDetection.SuspectedFlowIds));
+                }
+
                 response.Status = "Оптимальное решение найдено";
+                _logger?.LogInformation("Оптимальное решение найдено. Глобальный тест: {GlobalPassed}, Подозрений на ошибку: {HasGrossError}",
+                    response.GlobalTest?.Passed, response.GrossErrorDetection?.HasSuspectedError ?? false);
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
+                _logger?.LogError(ex, "Ошибка при сведении материального баланса: {ErrorMessage}", ex.Message);
                 response.Status = ex.Message;
             }
 
