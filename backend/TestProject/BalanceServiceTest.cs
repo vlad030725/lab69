@@ -69,6 +69,19 @@ namespace TestProject
             Assert.Contains("X2", response.GrossErrorDetection.SuspectedFlowIds);
         }
 
+        [Fact]
+        public void Profile_Solve_LoadScenario()
+        {
+            var service = new BalanceService();
+            var request = TestData.Test1Request();
+
+            for (var i = 0; i < 2000; i++)
+            {
+                var response = service.Solve(request);
+                Assert.Equal("Оптимальное решение найдено", response.Status);
+            }
+        }
+
         private static double GetValue(BalanceResponse response, string id)
         {
             return response.BalancedFlows.Single(flow => flow.Id == id).Value;
