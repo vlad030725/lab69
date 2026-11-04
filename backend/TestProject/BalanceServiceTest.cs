@@ -1,5 +1,7 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using WebAPI.Models;
 using WebAPI.Services;
+using WebAPI.Services.Decorators;
 using WebAPI.Services.Strategies;
 
 namespace TestProject
@@ -160,6 +162,32 @@ namespace TestProject
 
             Assert.IsType<SinglePassGrossErrorDetectionStrategy>(service.SelectGrossErrorStrategy(singleErrorTest));
             Assert.IsType<IterativeGrossErrorDetectionStrategy>(service.SelectGrossErrorStrategy(multiErrorTest));
+        }
+
+        [Fact]
+        public void LoggingDecorator_DelegatesToInnerServiceAndReturnsResult()
+        {
+            var innerSpy = new CountingBalanceService(new BalanceService());
+
+            IBalanceService decorated = new LoggingBalanceServiceDecorator(
+                innerSpy,
+                NullLogger<LoggingBalanceServiceDecorator>.Instance);
+
+            var response = decorated.Solve(TestData.Test1Request());
+
+            Assert.Equal("Оптимальное решение найдено", response.Status);
+            Assert.Equal(1, innerSpy.CallCount);
+        }
+
+        private sealed class CountingBalanceService(IBalanceService inner) : IBalanceService
+        {
+            public int CallCount { get; private set; }
+
+            public BalanceResponse Solve(BalanceRequest request)
+            {
+                CallCount++;
+                return inner.Solve(request);
+            }
         }
 
         private static double GetValue(BalanceResponse response, string id)
