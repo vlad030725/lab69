@@ -214,11 +214,14 @@ namespace WebAPI.Services
             }
 
             var std = BuildStandardDeviations(flows);
+            var unmeasuredStd = 100.0 * (flows.Count == 0 ? 1.0 : Math.Max(1.0, flows.Max(flow => Math.Abs(flow.Value))));
+            var unmeasuredVariance = unmeasuredStd * unmeasuredStd;
             var a = Matrix<double>.Build.DenseOfArray(BuildBalanceMatrix(flows, balanceNodes));
             var x0 = Vector<double>.Build.Dense(flows.Select(flow => flow.Value).ToArray());
             var sigma = Matrix<double>.Build.DenseDiagonal(flows.Count, flows.Count, i => std[i] * std[i]);
             var residuals = a * x0;
-            var residualCovarianceInverse = (a * sigma * a.Transpose()).PseudoInverse();
+            var residualCovariance = a * sigma * a.Transpose();
+            var residualCovarianceInverse = residualCovariance.PseudoInverse();
 
             for (var i = 0; i < flows.Count; i++)
             {
@@ -227,11 +230,12 @@ namespace WebAPI.Services
                     continue;
                 }
 
-                var candidateFlows = flows.Select(CloneFlow).ToList();
-                candidateFlows[i].IsMeasured = false;
-                var testWithoutMeasurement = CalculateGlobalTest(candidateFlows, balanceNodes);
-                var adjustment = balancedFlows[i].Value - flows[i].Value;
                 var balanceColumn = a.Column(i);
+                var candidateCovariance = residualCovariance + (unmeasuredVariance - std[i] * std[i]) * balanceColumn.OuterProduct(balanceColumn);
+                var testWithoutMeasurementNormalized = globalTest.Limit == 0.0
+                    ? 0.0
+                    : residuals.DotProduct(candidateCovariance.PseudoInverse() * residuals) / globalTest.Limit;
+                var adjustment = balancedFlows[i].Value - flows[i].Value;
                 var detectionDenominator = Math.Sqrt(balanceColumn.DotProduct(residualCovarianceInverse * balanceColumn));
                 var detectionScore = detectionDenominator == 0.0
                     ? 0.0
@@ -246,8 +250,8 @@ namespace WebAPI.Services
                     StandardDeviation = std[i],
                     NormalizedAdjustment = std[i] == 0.0 ? 0.0 : Math.Abs(adjustment) / std[i],
                     DetectionScore = detectionScore,
-                    GlobalTestAfterExclusion = testWithoutMeasurement.Normalized,
-                    Improvement = globalTest.Normalized - testWithoutMeasurement.Normalized
+                    GlobalTestAfterExclusion = testWithoutMeasurementNormalized,
+                    Improvement = globalTest.Normalized - testWithoutMeasurementNormalized
                 });
             }
 
@@ -315,11 +319,14 @@ namespace WebAPI.Services
             GlobalTestResult globalTest)
         {
             var std = BuildStandardDeviations(flows);
+            var unmeasuredStd = 100.0 * (flows.Count == 0 ? 1.0 : Math.Max(1.0, flows.Max(flow => Math.Abs(flow.Value))));
+            var unmeasuredVariance = unmeasuredStd * unmeasuredStd;
             var a = Matrix<double>.Build.DenseOfArray(BuildBalanceMatrix(flows, balanceNodes));
             var x0 = Vector<double>.Build.Dense(flows.Select(flow => flow.Value).ToArray());
             var sigma = Matrix<double>.Build.DenseDiagonal(flows.Count, flows.Count, i => std[i] * std[i]);
             var residuals = a * x0;
-            var residualCovarianceInverse = (a * sigma * a.Transpose()).PseudoInverse();
+            var residualCovariance = a * sigma * a.Transpose();
+            var residualCovarianceInverse = residualCovariance.PseudoInverse();
             GrossErrorCandidate? best = null;
 
             for (var i = 0; i < flows.Count; i++)
@@ -329,10 +336,11 @@ namespace WebAPI.Services
                     continue;
                 }
 
-                var candidateFlows = flows.Select(CloneFlow).ToList();
-                candidateFlows[i].IsMeasured = false;
-                var testWithoutMeasurement = CalculateGlobalTest(candidateFlows, balanceNodes);
                 var balanceColumn = a.Column(i);
+                var candidateCovariance = residualCovariance + (unmeasuredVariance - std[i] * std[i]) * balanceColumn.OuterProduct(balanceColumn);
+                var testWithoutMeasurementNormalized = globalTest.Limit == 0.0
+                    ? 0.0
+                    : residuals.DotProduct(candidateCovariance.PseudoInverse() * residuals) / globalTest.Limit;
                 var detectionDenominator = Math.Sqrt(balanceColumn.DotProduct(residualCovarianceInverse * balanceColumn));
                 var detectionScore = detectionDenominator == 0.0
                     ? 0.0
@@ -343,8 +351,8 @@ namespace WebAPI.Services
                     Value = flows[i].Value,
                     StandardDeviation = std[i],
                     DetectionScore = detectionScore,
-                    GlobalTestAfterExclusion = testWithoutMeasurement.Normalized,
-                    Improvement = globalTest.Normalized - testWithoutMeasurement.Normalized
+                    GlobalTestAfterExclusion = testWithoutMeasurementNormalized,
+                    Improvement = globalTest.Normalized - testWithoutMeasurementNormalized
                 };
 
                 if (best is null

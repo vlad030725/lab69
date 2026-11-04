@@ -8,10 +8,6 @@ internal class Program
 {
     private static void Main(string[] args)
     {
-        Console.WriteLine("================================================================================");
-        Console.WriteLine("  Комплексный профиль производительности BalanceService (Visual Studio 2022)");
-        Console.WriteLine("================================================================================");
-
         var service = new BalanceService();
 
         var normalRequest = CreateSampleRequest();
