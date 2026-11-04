@@ -1,5 +1,6 @@
 using WebAPI.Models;
 using WebAPI.Services;
+using WebAPI.Services.Strategies;
 
 namespace TestProject
 {
@@ -131,6 +132,34 @@ namespace TestProject
             var balanceResponse = Assert.IsType<BalanceResponse>(okResult.Value);
 
             Assert.Equal("Оптимальное решение найдено", balanceResponse.Status);
+        }
+
+        [Fact]
+        public void Solve_WithSinglePassStrategy_ReturnsOnlyTopSuspectedFlow()
+        {
+            var service = new BalanceService(
+                logger: null,
+                qpSolver: new GoldfarbIdnaniSolverStrategy(),
+                grossErrorDetector: new SinglePassGrossErrorDetectionStrategy());
+
+            var response = service.Solve(TestData.Test1WithMultipleGrossMeasurementErrors());
+
+            Assert.NotNull(response.GrossErrorDetection);
+            Assert.True(response.GrossErrorDetection.HasSuspectedError);
+            Assert.Single(response.GrossErrorDetection.SuspectedFlowIds);
+            Assert.Equal(response.GrossErrorDetection.SuspectedFlowId, response.GrossErrorDetection.SuspectedFlowIds[0]);
+        }
+
+        [Fact]
+        public void SelectGrossErrorStrategy_AutomaticallySwitchesStrategyBasedOnResiduals()
+        {
+            var service = new BalanceService();
+
+            var singleErrorTest = new GlobalTestResult { Passed = false, Residuals = [-4.85, -0.24, 0.04] };
+            var multiErrorTest = new GlobalTestResult { Passed = false, Residuals = [-4.85, -3.24, 0.04] };
+
+            Assert.IsType<SinglePassGrossErrorDetectionStrategy>(service.SelectGrossErrorStrategy(singleErrorTest));
+            Assert.IsType<IterativeGrossErrorDetectionStrategy>(service.SelectGrossErrorStrategy(multiErrorTest));
         }
 
         private static double GetValue(BalanceResponse response, string id)

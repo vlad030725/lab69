@@ -1,4 +1,5 @@
 using WebAPI.Services;
+using WebAPI.Services.Strategies;
 
 internal class Program
 {
@@ -16,6 +17,7 @@ internal class Program
 
         // Add services to the container.
         builder.Services.AddControllers();
+        builder.Services.AddScoped<IQpSolverStrategy, GoldfarbIdnaniSolverStrategy>();
         builder.Services.AddScoped<IBalanceService, BalanceService>();
 
         // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
