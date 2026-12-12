@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using WebAPI.DependencyInjection;
 using WebAPI.Models;
 using WebAPI.Services;
 
@@ -8,146 +11,131 @@ internal class Program
 {
     private static void Main(string[] args)
     {
-        var service = new BalanceService();
+        var logicalCores = Environment.ProcessorCount;
 
-        var normalRequest = CreateSampleRequest();
-        var singleErrorRequest = CreateSampleRequestWithGrossError();
-        var multipleErrorsRequest = CreateSampleRequestWithMultipleGrossErrors();
-        var test2Request = CreateTest2Request();
+        var originalTreeScenario = LargePlantGenerator.Generate(
+            nodeCount: 160,
+            flowCount: 640,
+            grossErrorCount: 3,
+            grossErrorMagnitude: 45.0,
+            seed: 42);
 
-        // 1. Прогрев JIT компилятора (Tier 1) для всех сценариев
-        Console.WriteLine("\n[1/5] Прогрев JIT (по 30 итераций на каждый сценарий)...");
-        for (int i = 0; i < 30; i++)
-        {
-            service.Solve(normalRequest);
-            service.Solve(singleErrorRequest);
-            service.Solve(multipleErrorsRequest);
-            service.Solve(test2Request);
-        }
+        RunComparison(
+            title: "160 узлов / 640 потоков, 3 ошибки",
+            request: originalTreeScenario.Request,
+            strategyName: "OriginalTree",
+            branchingFactor: 3,
+            maxDepth: 4,
+            maxEvaluatedNodes: 32,
+            iterations: 2,
+            parallelCores: logicalCores);
 
-        var totalStopwatch = Stopwatch.StartNew();
+        //var optimizedTreeScenario = LargePlantGenerator.Generate(
+        //    nodeCount: 500,
+        //    flowCount: 2000,
+        //    grossErrorCount: 4,
+        //    grossErrorMagnitude: 45.0,
+        //    seed: 100);
 
-        // 2. Сценарий 1: Базовое сведение баланса (10 000 итераций)
-        const int normalIterations = 10000;
-        Console.WriteLine($"\n[2/5] Сценарий 1: Базовое сведение баланса ({normalIterations} итераций)...");
-        var sw1 = Stopwatch.StartNew();
-        for (int i = 0; i < normalIterations; i++)
-        {
-            service.Solve(normalRequest);
-        }
-        sw1.Stop();
-        Console.WriteLine($"   Выполнено за {sw1.ElapsedMilliseconds} мс ({sw1.Elapsed.TotalMilliseconds / normalIterations:F3} мс/расчет)");
-
-        // 3. Сценарий 2: Одиночная грубая ошибка измерения (Gross Error Detection) (5 000 итераций)
-        const int singleErrorIterations = 5000;
-        Console.WriteLine($"\n[3/5] Сценарий 2: Поиск одиночной грубой ошибки GED ({singleErrorIterations} итераций)...");
-        var sw2 = Stopwatch.StartNew();
-        for (int i = 0; i < singleErrorIterations; i++)
-        {
-            service.Solve(singleErrorRequest);
-        }
-        sw2.Stop();
-        Console.WriteLine($"   Выполнено за {sw2.ElapsedMilliseconds} мс ({sw2.Elapsed.TotalMilliseconds / singleErrorIterations:F3} мс/расчет)");
-
-        // 4. Сценарий 3: Множественные грубые ошибки измерений (Multiple Gross Errors) (3 000 итераций)
-        const int multiErrorIterations = 3000;
-        Console.WriteLine($"\n[4/5] Сценарий 3: Локализация нескольких грубых ошибок ({multiErrorIterations} итераций)...");
-        var sw3 = Stopwatch.StartNew();
-        for (int i = 0; i < multiErrorIterations; i++)
-        {
-            service.Solve(multipleErrorsRequest);
-        }
-        sw3.Stop();
-        Console.WriteLine($"   Выполнено за {sw3.ElapsedMilliseconds} мс ({sw3.Elapsed.TotalMilliseconds / multiErrorIterations:F3} мс/расчет)");
-
-        // 5. Сценарий 4: Модель завода Test 2 (8 потоков) (5 000 итераций)
-        const int test2Iterations = 5000;
-        Console.WriteLine($"\n[5/5] Сценарий 4: Топология Test 2 ({test2Iterations} итераций)...");
-        var sw4 = Stopwatch.StartNew();
-        for (int i = 0; i < test2Iterations; i++)
-        {
-            service.Solve(test2Request);
-        }
-        sw4.Stop();
-        Console.WriteLine($"   Выполнено за {sw4.ElapsedMilliseconds} мс ({sw4.Elapsed.TotalMilliseconds / test2Iterations:F3} мс/расчет)");
-
-        totalStopwatch.Stop();
-
-        int totalIterations = normalIterations + singleErrorIterations + multiErrorIterations + test2Iterations;
-        Console.WriteLine("\n================================================================================");
-        Console.WriteLine($"Все сценарии завершены успешно!");
-        Console.WriteLine($"Суммарное количество расчетов: {totalIterations}");
-        Console.WriteLine($"Общее время работы: {totalStopwatch.ElapsedMilliseconds} мс");
-        Console.WriteLine("================================================================================");
+        //RunComparison(
+        //    title: "После оптимизации 500 узлов / 2000 потоков, 4 ошибки",
+        //    request: optimizedTreeScenario.Request,
+        //    strategyName: "TreeSearch",
+        //    branchingFactor: 3,
+        //    maxDepth: 5,
+        //    maxEvaluatedNodes: 64,
+        //    iterations: 3,
+        //    parallelCores: logicalCores);
     }
 
-    private static BalanceRequest CreateSampleRequest()
+    private static void RunComparison(
+        string title,
+        BalanceRequest request,
+        string strategyName,
+        int branchingFactor,
+        int maxDepth,
+        int maxEvaluatedNodes,
+        int iterations,
+        int parallelCores)
     {
-        return new BalanceRequest
+        Console.WriteLine($"\n{title}");
+
+        using var sequentialProvider = BuildProvider(
+            maxDegreeOfParallelism: 1,
+            enableParallelPipeline: false,
+            strategyName: strategyName,
+            branchingFactor: branchingFactor,
+            maxDepth: maxDepth,
+            maxEvaluatedNodes: maxEvaluatedNodes);
+
+        using var parallelProvider = BuildProvider(
+            maxDegreeOfParallelism: parallelCores,
+            enableParallelPipeline: true,
+            strategyName: strategyName,
+            branchingFactor: branchingFactor,
+            maxDepth: maxDepth,
+            maxEvaluatedNodes: maxEvaluatedNodes);
+
+        // Прогрев JIT
+        SolveOnce(sequentialProvider, request);
+        SolveOnce(parallelProvider, request);
+
+        // Замер последовательного режима (1 поток)
+        var swSeq = Stopwatch.StartNew();
+        BalanceResponse seqResult = null!;
+        for (var i = 0; i < iterations; i++)
         {
-            Flows =
-            [
-                Flow("X1", "Input", "N1", 10.005, 0.200),
-                Flow("X2", "N1", "Output1", 3.033, 0.121),
-                Flow("X3", "N1", "N2", 6.831, 0.683),
-                Flow("X4", "N2", "Output2", 1.985, 0.040),
-                Flow("X5", "N2", "N3", 5.093, 0.102),
-                Flow("X6", "N3", "Output3", 4.057, 0.081),
-                Flow("X7", "N3", "Output4", 0.991, 0.020)
-            ],
-            BalanceNodes = ["N1", "N2", "N3"]
-        };
-    }
+            seqResult = SolveOnce(sequentialProvider, request);
+        }
 
-    private static BalanceRequest CreateSampleRequestWithGrossError()
-    {
-        var request = CreateSampleRequest();
-        // Вносим грубую ошибку измерения в поток X2 (+5.0 к показаниям)
-        request.Flows.Single(flow => flow.Id == "X2").Value += 5.0;
-        return request;
-    }
+        swSeq.Stop();
 
-    private static BalanceRequest CreateSampleRequestWithMultipleGrossErrors()
-    {
-        var request = CreateSampleRequest();
-        // Вносим грубые ошибки в потоки X2 (+5.0) и X4 (+3.0)
-        request.Flows.Single(flow => flow.Id == "X2").Value += 5.0;
-        request.Flows.Single(flow => flow.Id == "X4").Value += 3.0;
-        return request;
-    }
-
-    private static BalanceRequest CreateTest2Request()
-    {
-        return new BalanceRequest
+        // Замер параллельного режима (все ядра CPU)
+        var swPar = Stopwatch.StartNew();
+        BalanceResponse parResult = null!;
+        for (var i = 0; i < iterations; i++)
         {
-            Flows =
-            [
-                Flow("X1", "Input", "N1", 10.005, 0.200),
-                Flow("X2", "N1", "Output1", 3.033, 0.121),
-                Flow("X3", "N1", "N2", 6.831, 0.683),
-                Flow("X4", "N2", "Output2", 1.985, 0.040),
-                Flow("X5", "N2", "N3", 5.093, 0.102),
-                Flow("X6", "N3", "Output3", 4.057, 0.081),
-                Flow("X7", "N3", "Output4", 0.991, 0.020),
-                Flow("X8", "N1", "Output5", 6.666, 0.667)
-            ],
-            BalanceNodes = ["N1", "N2", "N3"]
-        };
+            parResult = SolveOnce(parallelProvider, request);
+        }
+
+        swPar.Stop();
+
+        var seqAvgMs = swSeq.Elapsed.TotalMilliseconds / iterations;
+        var parAvgMs = swPar.Elapsed.TotalMilliseconds / iterations;
+        var speedup = parAvgMs > 0 ? seqAvgMs / parAvgMs : 1.0;
+
+        Console.WriteLine($"   [1 поток]    Среднее время: {seqAvgMs,8:F1} мс | Узлов дерева: {seqResult.GrossErrorDetection?.EvaluatedTreeNodes} | Потоки: [{string.Join(", ", seqResult.GrossErrorDetection?.SuspectedFlowIds ?? [])}]");
+        Console.WriteLine($"   [{parallelCores,2} потоков] Среднее время: {parAvgMs,8:F1} мс | Узлов дерева: {parResult.GrossErrorDetection?.EvaluatedTreeNodes} | Потоки: [{string.Join(", ", parResult.GrossErrorDetection?.SuspectedFlowIds ?? [])}]");
+        Console.WriteLine($"   Ускорение (Speedup S_p): {speedup:F2}x");
     }
 
-    private static FlowDto Flow(string id, string from, string to, double value, double tolerance)
+    private static ServiceProvider BuildProvider(
+        int maxDegreeOfParallelism,
+        bool enableParallelPipeline,
+        string strategyName,
+        int branchingFactor,
+        int maxDepth,
+        int maxEvaluatedNodes)
     {
-        return new FlowDto
+        var services = new ServiceCollection();
+        services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.None));
+        services.AddBalanceSolvingServices(configureOptions: options =>
         {
-            Id = id,
-            From = from,
-            To = to,
-            Value = value,
-            Tolerance = tolerance,
-            Min = 0,
-            Max = 10000,
-            Active = true,
-            IsMeasured = true
-        };
+            options.MaxDegreeOfParallelism = maxDegreeOfParallelism;
+            options.EnableParallelSolvePipeline = enableParallelPipeline;
+            options.MultiErrorStrategy = strategyName;
+            options.TreeBranchingFactor = branchingFactor;
+            options.TreeMaxDepth = maxDepth;
+            options.TreeMaxEvaluatedNodes = maxEvaluatedNodes;
+        });
+
+        return services.BuildServiceProvider();
+    }
+
+    private static BalanceResponse SolveOnce(ServiceProvider provider, BalanceRequest request)
+    {
+        using var scope = provider.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<IBalanceService>();
+        return service.Solve(request);
     }
 }

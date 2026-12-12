@@ -1,4 +1,4 @@
-﻿namespace WebAPI.Models
+namespace WebAPI.Models
 {
     public class BalanceResponse
     {
@@ -27,6 +27,9 @@
         public List<string> SuspectedFlowIds { get; set; } = new();
         public double OriginalGlobalTest { get; set; }
         public double BestGlobalTestAfterExclusion { get; set; }
+        public string StrategyName { get; set; } = "";
+        public int EvaluatedTreeNodes { get; set; } = 1;
+        public int MaxDepthReached { get; set; }
         public List<GrossErrorCandidate> Candidates { get; set; } = new();
     }
 

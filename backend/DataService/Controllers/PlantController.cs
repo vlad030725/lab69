@@ -8,9 +8,9 @@ namespace DataService.Controllers
     [ApiController]
     public class PlantController : ControllerBase
     {
-        private readonly PlantDataService _dataService;
+        private readonly IPlantDataService _dataService;
 
-        public PlantController(PlantDataService dataService)
+        public PlantController(IPlantDataService dataService)
         {
             _dataService = dataService;
         }
@@ -26,9 +26,9 @@ namespace DataService.Controllers
     [ApiController]
     public class PlantsController : ControllerBase
     {
-        private readonly PlantDataService _dataService;
+        private readonly IPlantDataService _dataService;
 
-        public PlantsController(PlantDataService dataService)
+        public PlantsController(IPlantDataService dataService)
         {
             _dataService = dataService;
         }

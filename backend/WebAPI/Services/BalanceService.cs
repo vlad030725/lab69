@@ -1,26 +1,58 @@
+using System.Runtime.ExceptionServices;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using WebAPI.Configuration;
 using WebAPI.Models;
+using WebAPI.Services.Factories;
 using WebAPI.Services.Strategies;
 
 namespace WebAPI.Services
 {
     public class BalanceService : IBalanceService
     {
-        private const double SevereNodeResidualThreshold = 1.0;
-
         private readonly ILogger<BalanceService>? _logger;
         private readonly IQpSolverStrategy _qpSolver;
+        private readonly IGrossErrorStrategyFactory _strategyFactory;
         private readonly IGrossErrorDetectionStrategy? _explicitGrossErrorDetector;
-        private readonly SinglePassGrossErrorDetectionStrategy _singlePassStrategy = new();
-        private readonly IterativeGrossErrorDetectionStrategy _iterativeStrategy = new();
+        private readonly BalanceSolverOptions _options;
 
+        /// <summary>
+        /// Основной конструктор для DI-контейнера: все зависимости разрешаются через IoC без создания объектов вручную.
+        /// </summary>
+        [ActivatorUtilitiesConstructor]
+        public BalanceService(
+            IQpSolverStrategy qpSolver,
+            IGrossErrorStrategyFactory strategyFactory,
+            IOptions<BalanceSolverOptions> options,
+            ILogger<BalanceService> logger)
+        {
+            ArgumentNullException.ThrowIfNull(qpSolver);
+            ArgumentNullException.ThrowIfNull(strategyFactory);
+            ArgumentNullException.ThrowIfNull(options);
+            ArgumentNullException.ThrowIfNull(logger);
+
+            _qpSolver = qpSolver;
+            _strategyFactory = strategyFactory;
+            _options = options.Value;
+            _logger = logger;
+        }
+
+        /// <summary>
+        /// Вспомогательный конструктор для модульных тестов и явной подстановки конкретной стратегии.
+        /// </summary>
         public BalanceService(
             ILogger<BalanceService>? logger = null,
             IQpSolverStrategy? qpSolver = null,
-            IGrossErrorDetectionStrategy? grossErrorDetector = null)
+            IGrossErrorDetectionStrategy? grossErrorDetector = null,
+            BalanceSolverOptions? options = null)
         {
             _logger = logger;
-            _qpSolver = qpSolver ?? new GoldfarbIdnaniSolverStrategy();
+            _options = options ?? new BalanceSolverOptions();
+            _qpSolver = qpSolver ?? new GoldfarbIdnaniSolverStrategy(
+                _options.MaxDegreeOfParallelism,
+                _options.ParallelFlowThreshold);
+            _strategyFactory = new GrossErrorStrategyFactory(_options);
             _explicitGrossErrorDetector = grossErrorDetector;
         }
 
@@ -33,10 +65,23 @@ namespace WebAPI.Services
                 BalancedFlows = request.Flows.Select(BalanceMath.CloneFlow).ToList()
             };
 
-            var activeFlows = request.Flows
-                .Select((flow, index) => new { Flow = flow, Index = index })
-                .Where(item => item.Flow.Active)
-                .ToList();
+            var activeFlows = new List<FlowDto>(request.Flows.Count);
+            var activeIndices = new List<int>(request.Flows.Count);
+            var fixedFlows = new List<FlowDto>();
+
+            for (var i = 0; i < request.Flows.Count; i++)
+            {
+                var flow = request.Flows[i];
+                if (flow.Active)
+                {
+                    activeFlows.Add(flow);
+                    activeIndices.Add(i);
+                }
+                else
+                {
+                    fixedFlows.Add(flow);
+                }
+            }
 
             var balanceNodes = request.BalanceNodes
                 .Where(node => !string.IsNullOrWhiteSpace(node))
@@ -55,34 +100,76 @@ namespace WebAPI.Services
             {
                 _logger?.LogDebug("Запуск расчета баланса: {ActiveCount} активных потоков, {NodeCount} балансовых узлов",
                     activeFlows.Count, balanceNodes.Count);
-                var x0 = activeFlows.Select(item => item.Flow.Value).ToArray();
-                var tols = activeFlows.Select(item => item.Flow.Tolerance).ToArray();
-                var aeq = BalanceMath.BuildBalanceMatrix(activeFlows.Select(item => item.Flow).ToList(), balanceNodes);
-                var beq = BalanceMath.BuildBalanceRightPart(request.Flows.Where(flow => !flow.Active).ToList(), balanceNodes);
 
-                response.GlobalTest = BalanceMath.CalculateGlobalTest(request.Flows, balanceNodes);
+                var activeCount = activeFlows.Count;
+                var x0 = new double[activeCount];
+                var tols = new double[activeCount];
+                var min = new double[activeCount];
+                var max = new double[activeCount];
 
-                var solution = _qpSolver.Solve(
-                    x0,
-                    tols,
-                    aeq,
-                    beq,
-                    activeFlows.Select(item => item.Flow.Min).ToArray(),
-                    activeFlows.Select(item => item.Flow.Max).ToArray());
-
-                for (var i = 0; i < activeFlows.Count; i++)
+                for (var i = 0; i < activeCount; i++)
                 {
-                    response.BalancedFlows[activeFlows[i].Index].Value = solution[i];
+                    var flow = activeFlows[i];
+                    x0[i] = flow.Value;
+                    tols[i] = flow.Tolerance;
+                    min[i] = flow.Min;
+                    max[i] = flow.Max;
                 }
 
-                var grossErrorStrategy = SelectGrossErrorStrategy(response.GlobalTest);
+                var aeq = BalanceMath.BuildBalanceMatrix(activeFlows, balanceNodes);
+                var beq = BalanceMath.BuildBalanceRightPart(fixedFlows, balanceNodes);
+
+                double[] solution = [];
+                var effectiveDop = _options.EffectiveMaxDegreeOfParallelism;
+
+                // Распараллеливание двух независимых тяжелых стадий основного алгоритма:
+                // 1) Статистический глобальный тест невязок (O(m^3) Холецкий)
+                // 2) Квадратичное программирование сведения баланса (O(m^3) / O(n^3))
+                if (_options.EnableParallelSolvePipeline &&
+                    effectiveDop > 1 &&
+                    request.Flows.Count >= _options.ParallelFlowThreshold)
+                {
+                    try
+                    {
+                        var parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = Math.Min(2, effectiveDop) };
+                        Parallel.Invoke(
+                            parallelOptions,
+                            () => response.GlobalTest = BalanceMath.CalculateGlobalTest(request.Flows, balanceNodes),
+                            () => solution = _qpSolver.Solve(x0, tols, aeq, beq, min, max));
+                    }
+                    catch (AggregateException aggEx)
+                    {
+                        var flattened = aggEx.Flatten();
+                        var domainException = flattened.InnerExceptions.FirstOrDefault(
+                            inner => inner is ArgumentException or InvalidOperationException);
+
+                        if (domainException is not null)
+                        {
+                            ExceptionDispatchInfo.Capture(domainException).Throw();
+                        }
+
+                        throw;
+                    }
+                }
+                else
+                {
+                    response.GlobalTest = BalanceMath.CalculateGlobalTest(request.Flows, balanceNodes);
+                    solution = _qpSolver.Solve(x0, tols, aeq, beq, min, max);
+                }
+
+                for (var i = 0; i < activeCount; i++)
+                {
+                    response.BalancedFlows[activeIndices[i]].Value = solution[i];
+                }
+
+                var grossErrorStrategy = SelectGrossErrorStrategy(response.GlobalTest!);
                 _logger?.LogDebug("Выбрана стратегия поиска грубых ошибок: {StrategyName}", grossErrorStrategy.GetType().Name);
 
                 response.GrossErrorDetection = grossErrorStrategy.Detect(
                     request.Flows,
                     response.BalancedFlows,
                     balanceNodes,
-                    response.GlobalTest);
+                    response.GlobalTest!);
 
                 if (response.GrossErrorDetection?.HasSuspectedError == true)
                 {
@@ -104,9 +191,7 @@ namespace WebAPI.Services
         }
 
         /// <summary>
-        /// Динамический выбор стратегии поиска грубых ошибок в зависимости от результатов глобального теста.
-        /// Если сильный разбаланс наблюдается только в одном узле — применяется быстрая однопроходная стратегия.
-        /// Если разбаланс затронул несколько узлов — включается итеративная стратегия локализации нескольких ошибок.
+        /// Динамический выбор стратегии поиска грубых ошибок через фабрику стратегий.
         /// </summary>
         public IGrossErrorDetectionStrategy SelectGrossErrorStrategy(GlobalTestResult globalTest)
         {
@@ -115,12 +200,7 @@ namespace WebAPI.Services
                 return _explicitGrossErrorDetector;
             }
 
-            var severelyUnbalancedNodes = globalTest.Residuals.Count(
-                residual => Math.Abs(residual) > SevereNodeResidualThreshold);
-
-            return severelyUnbalancedNodes > 1
-                ? _iterativeStrategy
-                : _singlePassStrategy;
+            return _strategyFactory.SelectStrategy(globalTest);
         }
     }
 }

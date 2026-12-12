@@ -1,6 +1,4 @@
-using WebAPI.Services;
-using WebAPI.Services.Decorators;
-using WebAPI.Services.Strategies;
+using WebAPI.DependencyInjection;
 
 internal class Program
 {
@@ -16,14 +14,9 @@ internal class Program
             options.SingleLine = true;
         });
 
-        // Add services to the container.
+        // Add services to the DI container (Options + Strategy + Factory + Decorator)
         builder.Services.AddControllers();
-        builder.Services.AddScoped<IQpSolverStrategy, GoldfarbIdnaniSolverStrategy>();
-        builder.Services.AddScoped<BalanceService>();
-        builder.Services.AddScoped<IBalanceService>(sp =>
-            new LoggingBalanceServiceDecorator(
-                sp.GetRequiredService<BalanceService>(),
-                sp.GetRequiredService<ILogger<LoggingBalanceServiceDecorator>>()));
+        builder.Services.AddBalanceSolvingServices(builder.Configuration);
 
         // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
         builder.Services.AddEndpointsApiExplorer();

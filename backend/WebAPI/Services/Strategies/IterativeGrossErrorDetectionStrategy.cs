@@ -1,3 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using WebAPI.Configuration;
 using WebAPI.Models;
 
 namespace WebAPI.Services.Strategies
@@ -8,6 +11,24 @@ namespace WebAPI.Services.Strategies
     /// </summary>
     public class IterativeGrossErrorDetectionStrategy : SinglePassGrossErrorDetectionStrategy
     {
+        public IterativeGrossErrorDetectionStrategy()
+            : base(0, 64)
+        {
+        }
+
+        [ActivatorUtilitiesConstructor]
+        public IterativeGrossErrorDetectionStrategy(IOptions<BalanceSolverOptions> options)
+            : base(options)
+        {
+        }
+
+        public IterativeGrossErrorDetectionStrategy(
+            int maxDegreeOfParallelism,
+            int parallelFlowThreshold = 64)
+            : base(maxDegreeOfParallelism, parallelFlowThreshold)
+        {
+        }
+
         public override GrossErrorDetectionResult Detect(
             IReadOnlyList<FlowDto> flows,
             IReadOnlyList<FlowDto> balancedFlows,
@@ -15,16 +36,22 @@ namespace WebAPI.Services.Strategies
             GlobalTestResult globalTest)
         {
             var result = base.Detect(flows, balancedFlows, balanceNodes, globalTest);
+            result.StrategyName = nameof(IterativeGrossErrorDetectionStrategy);
 
             if (result.HasSuspectedError)
             {
-                result.SuspectedFlowIds = DetectMultipleGrossErrors(flows, balanceNodes, globalTest);
+                var (suspectedIds, finalTestNormalized, steps) = DetectMultipleGrossErrors(flows, balanceNodes, globalTest);
+                result.SuspectedFlowIds = suspectedIds;
+                result.SuspectedFlowId = suspectedIds.FirstOrDefault();
+                result.BestGlobalTestAfterExclusion = finalTestNormalized;
+                result.EvaluatedTreeNodes = steps;
+                result.MaxDepthReached = suspectedIds.Count;
             }
 
             return result;
         }
 
-        private static List<string> DetectMultipleGrossErrors(
+        private (List<string> SuspectedIds, double FinalNormalizedTest, int Steps) DetectMultipleGrossErrors(
             IReadOnlyList<FlowDto> flows,
             IReadOnlyList<string> balanceNodes,
             GlobalTestResult initialGlobalTest)
@@ -33,10 +60,19 @@ namespace WebAPI.Services.Strategies
             var result = new List<string>();
             var currentTest = initialGlobalTest;
             var maxIterations = workingFlows.Count(flow => flow.Active && flow.IsMeasured);
+            var steps = 0;
 
             for (var iteration = 0; iteration < maxIterations && !currentTest.Passed; iteration++)
             {
-                var candidate = BalanceMath.EvaluateCandidates(workingFlows, null, balanceNodes, currentTest).FirstOrDefault();
+                steps++;
+                var candidate = BalanceMath.EvaluateCandidates(
+                        workingFlows,
+                        null,
+                        balanceNodes,
+                        currentTest,
+                        MaxDegreeOfParallelism,
+                        ParallelFlowThreshold)
+                    .FirstOrDefault();
 
                 if (candidate is null || candidate.DetectionScore <= 0.0)
                 {
@@ -55,7 +91,7 @@ namespace WebAPI.Services.Strategies
                 currentTest = BalanceMath.CalculateGlobalTest(workingFlows, balanceNodes);
             }
 
-            return result;
+            return (result, currentTest.Normalized, Math.Max(1, steps));
         }
     }
 }

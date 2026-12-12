@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DataService.Services
 {
-    public class PlantDataService
+    public class PlantDataService : IPlantDataService
     {
         private readonly PlantDbContext _db;
 

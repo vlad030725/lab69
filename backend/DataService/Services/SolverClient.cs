@@ -3,7 +3,7 @@ using DataService.Contracts;
 
 namespace DataService.Services
 {
-    public class SolverClient
+    public class SolverClient : ISolverClient
     {
         private readonly HttpClient _httpClient;
 

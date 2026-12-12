@@ -8,10 +8,10 @@ namespace DataService.Controllers
     [ApiController]
     public class PeriodsController : ControllerBase
     {
-        private readonly PlantDataService _dataService;
-        private readonly SolverClient _solverClient;
+        private readonly IPlantDataService _dataService;
+        private readonly ISolverClient _solverClient;
 
-        public PeriodsController(PlantDataService dataService, SolverClient solverClient)
+        public PeriodsController(IPlantDataService dataService, ISolverClient solverClient)
         {
             _dataService = dataService;
             _solverClient = solverClient;

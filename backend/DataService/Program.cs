@@ -11,8 +11,8 @@ builder.Services.AddDbContext<PlantDbContext>(options =>
 {
     options.UseNpgsql(builder.Configuration.GetConnectionString("PlantDb"));
 });
-builder.Services.AddScoped<PlantDataService>();
-builder.Services.AddHttpClient<SolverClient>(client =>
+builder.Services.AddScoped<IPlantDataService, PlantDataService>();
+builder.Services.AddHttpClient<ISolverClient, SolverClient>(client =>
 {
     client.BaseAddress = new Uri(builder.Configuration["Solver:BaseUrl"] ?? "http://127.0.0.1:5205");
 });
