@@ -58,8 +58,8 @@ namespace WebAPI.Services
                     To = nodes[i],
                     Value = value,
                     Tolerance = tolerance,
-                    Min = 0.0,
-                    Max = 100000.0,
+                    Min = Math.Round(Math.Max(0.0, value * 0.1), 4),
+                    Max = Math.Round(Math.Max(value * 2.0, value + 5.0 * tolerance), 4),
                     Active = true,
                     IsMeasured = true
                 });
@@ -87,8 +87,8 @@ namespace WebAPI.Services
                     To = nodes[toIdx],
                     Value = value,
                     Tolerance = tolerance,
-                    Min = 0.0,
-                    Max = 100000.0,
+                    Min = Math.Round(Math.Max(0.0, value * 0.1), 4),
+                    Max = Math.Round(Math.Max(value * 2.0, value + 5.0 * tolerance), 4),
                     Active = true,
                     IsMeasured = true
                 });
@@ -109,8 +109,8 @@ namespace WebAPI.Services
                     To = $"Output_{i + 1}",
                     Value = value,
                     Tolerance = tolerance,
-                    Min = 0.0,
-                    Max = 100000.0,
+                    Min = Math.Round(Math.Max(0.0, value * 0.1), 4),
+                    Max = Math.Round(Math.Max(value * 2.0, value + 5.0 * tolerance), 4),
                     Active = true,
                     IsMeasured = true
                 });
@@ -138,7 +138,7 @@ namespace WebAPI.Services
                 for (var e = 0; e < grossErrorCount; e++)
                 {
                     var candidateIndex = internalFlowIndices[Math.Min(internalFlowIndices.Count - 1, (e + 1) * stride)];
-                    requestFlows[candidateIndex].Value = Math.Round(requestFlows[candidateIndex].Value + grossErrorMagnitude, 4);
+                    InjectSensorError(requestFlows[candidateIndex], grossErrorMagnitude);
                     injectedIds.Add(requestFlows[candidateIndex].Id);
                 }
             }
@@ -150,6 +150,29 @@ namespace WebAPI.Services
             };
 
             return new GeneratedPlantScenario(request, trueFlows, injectedIds);
+        }
+
+        /// <summary>
+        /// Сдвигает показание датчика на величину грубой ошибки, одновременно пересчитывая
+        /// абсолютный метрологический допуск (по исходному классу точности датчика)
+        /// и пропорционально сдвигая метрологические границы диапазона [Min, Max].
+        /// </summary>
+        private static void InjectSensorError(FlowDto flow, double shift)
+        {
+            var oldValue = flow.Value;
+            var newValue = Math.Round(oldValue + shift, 4);
+            var scale = Math.Abs(oldValue) > 1e-12
+                ? Math.Abs(newValue) / Math.Abs(oldValue)
+                : 1.0;
+
+            var newTolerance = Math.Round(Math.Max(0.05, flow.Tolerance * scale), 4);
+            var scaledMin = Math.Round(Math.Max(0.0, flow.Min * scale), 4);
+            var scaledMax = Math.Round(Math.Max(scaledMin, flow.Max * scale), 4);
+
+            flow.Value = newValue;
+            flow.Tolerance = newTolerance;
+            flow.Min = Math.Min(scaledMin, Math.Max(0.0, Math.Round(newValue - newTolerance, 4)));
+            flow.Max = Math.Max(scaledMax, Math.Round(newValue + newTolerance, 4));
         }
     }
 }

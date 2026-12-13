@@ -181,7 +181,25 @@ namespace WebAPI.Services
                 _logger?.LogInformation("Оптимальное решение найдено. Глобальный тест: {GlobalPassed}, Подозрений на ошибку: {HasGrossError}",
                     response.GlobalTest?.Passed, response.GrossErrorDetection?.HasSuspectedError ?? false);
             }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            catch (InvalidOperationException ex)
+            {
+                _logger?.LogError(ex, "Ошибка при сведении материального баланса: {ErrorMessage}", ex.Message);
+                response.Status = ex.Message;
+
+                // Даже если строгие метрологические границы не позволяют свести баланс,
+                // глобальный тест и поиск грубых ошибок все равно должны указать на неисправный датчик.
+                response.GlobalTest ??= BalanceMath.CalculateGlobalTest(request.Flows, balanceNodes);
+                if (response.GrossErrorDetection is null && response.GlobalTest is not null)
+                {
+                    var grossErrorStrategy = SelectGrossErrorStrategy(response.GlobalTest);
+                    response.GrossErrorDetection = grossErrorStrategy.Detect(
+                        request.Flows,
+                        response.BalancedFlows,
+                        balanceNodes,
+                        response.GlobalTest);
+                }
+            }
+            catch (ArgumentException ex)
             {
                 _logger?.LogError(ex, "Ошибка при сведении материального баланса: {ErrorMessage}", ex.Message);
                 response.Status = ex.Message;

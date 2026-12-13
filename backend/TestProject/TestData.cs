@@ -25,44 +25,52 @@ namespace TestProject
         public static BalanceRequest Test1WithGrossMeasurementError()
         {
             var request = Test1Request();
-            request.Flows.Single(flow => flow.Id == "X2").Value += 5.0;
+            InjectSensorError(request.Flows.Single(flow => flow.Id == "X5"), 5.0);
             return request;
         }
 
         public static BalanceRequest Test1WithMultipleGrossMeasurementErrors()
         {
             var request = Test1Request();
-            request.Flows.Single(flow => flow.Id == "X2").Value += 5.0;
-            request.Flows.Single(flow => flow.Id == "X4").Value += 3.0;
+            InjectSensorError(request.Flows.Single(flow => flow.Id == "X4"), 3.0);
+            InjectSensorError(request.Flows.Single(flow => flow.Id == "X5"), 5.0);
             return request;
         }
 
-        /// <summary>
-        /// Сценарий с 4 узлами (N1 -> N2 -> N3 -> N4), демонстрирующий преимущество обхода дерева над жадным алгоритмом:
-        /// Истинные грубые ошибки внесены в 2 потока: X2 (N1 -> N2, +5.0) и X6 (N3 -> N4, +5.0), создавая невязки во всех 4 узлах:
-        /// r(N1) = -5, r(N2) = +5, r(N3) = -5, r(N4) = +5.
-        /// Из-за меньшего допуска связующего потока X4 (N2 -> N3) на первом шаге он получает максимальный DetectionScore,
-        /// поэтому жадный алгоритм исключает сначала X4 и вынужден исключить 3 потока (X4, X2, X6),
-        /// тогда как обход дерева (TreeSearch) проверяет ветвь второго кандидата и находит точное решение из 2 потоков (X2, X6).
-        /// </summary>
+        public static BalanceRequest Test1WithStrictMetrologicalBounds(bool withGrossError = false)
+        {
+            var request = Test1Request();
+            if (withGrossError)
+            {
+                InjectSensorError(request.Flows.Single(flow => flow.Id == "X5"), 5.0);
+            }
+
+            ApplyStrictMetrologicalBounds(request.Flows);
+            return request;
+        }
+
         public static BalanceRequest TestWithCompensatingBridgeError()
         {
-            return new BalanceRequest
+            var request = new BalanceRequest
             {
                 Flows =
                 [
                     Flow("X1", "Input", "N1", 10.000, 0.800),
-                    Flow("X2", "N1", "N2", 7.000 + 5.0, 0.150),
+                    Flow("X2", "N1", "N2", 7.000, 0.150),
                     Flow("X3", "N1", "Out1", 3.000, 0.100),
                     Flow("X4", "N2", "N3", 5.000, 0.050),
                     Flow("X5", "N2", "Out2", 2.000, 0.050),
-                    Flow("X6", "N3", "N4", 3.500 + 5.0, 0.150),
+                    Flow("X6", "N3", "N4", 3.500, 0.150),
                     Flow("X7", "N3", "Out3", 1.500, 0.050),
                     Flow("X8", "N4", "Out4", 2.000, 0.800),
                     Flow("X9", "N4", "Out5", 1.500, 0.100)
                 ],
                 BalanceNodes = ["N1", "N2", "N3", "N4"]
             };
+
+            InjectSensorError(request.Flows.Single(flow => flow.Id == "X2"), 5.0);
+            InjectSensorError(request.Flows.Single(flow => flow.Id == "X6"), 5.0);
+            return request;
         }
 
         public static BalanceRequest Test2Request()
@@ -84,7 +92,41 @@ namespace TestProject
             };
         }
 
-        private static FlowDto Flow(string id, string from, string to, double value, double tolerance)
+        public static void InjectSensorError(FlowDto flow, double shift)
+        {
+            var oldValue = flow.Value;
+            var newValue = Math.Round(oldValue + shift, 4);
+            var scale = Math.Abs(oldValue) > 1e-12
+                ? Math.Abs(newValue) / Math.Abs(oldValue)
+                : 1.0;
+
+            var newTolerance = Math.Round(Math.Max(1e-4, flow.Tolerance * scale), 4);
+            var scaledMin = Math.Round(Math.Max(0.0, flow.Min * scale), 4);
+            var scaledMax = Math.Round(Math.Max(scaledMin, flow.Max * scale), 4);
+
+            flow.Value = newValue;
+            flow.Tolerance = newTolerance;
+            flow.Min = Math.Min(scaledMin, Math.Max(0.0, Math.Round(newValue - newTolerance, 4)));
+            flow.Max = Math.Max(scaledMax, Math.Round(newValue + newTolerance, 4));
+        }
+
+        public static void ApplyStrictMetrologicalBounds(IEnumerable<FlowDto> flows)
+        {
+            foreach (var flow in flows)
+            {
+                flow.Min = Math.Round(Math.Max(0.0, flow.Value - flow.Tolerance), 4);
+                flow.Max = Math.Round(flow.Value + flow.Tolerance, 4);
+            }
+        }
+
+        private static FlowDto Flow(
+            string id,
+            string from,
+            string to,
+            double value,
+            double tolerance,
+            double? min = null,
+            double? max = null)
         {
             return new FlowDto
             {
@@ -93,8 +135,8 @@ namespace TestProject
                 To = to,
                 Value = value,
                 Tolerance = tolerance,
-                Min = 0,
-                Max = 10000,
+                Min = min ?? Math.Round(Math.Max(0.0, value * 0.1), 4),
+                Max = max ?? Math.Round(Math.Max(value * 2.0, value + 5.0 * tolerance), 4),
                 Active = true
             };
         }

@@ -57,7 +57,7 @@ namespace TestProject
             Assert.NotNull(response.GrossErrorDetection);
             Assert.True(response.GrossErrorDetection.Performed);
             Assert.True(response.GrossErrorDetection.HasSuspectedError);
-            Assert.Equal("X2", response.GrossErrorDetection.SuspectedFlowId);
+            Assert.Equal("X5", response.GrossErrorDetection.SuspectedFlowId);
             Assert.NotEmpty(response.GrossErrorDetection.Candidates);
             Assert.True(response.GrossErrorDetection.BestGlobalTestAfterExclusion < response.GrossErrorDetection.OriginalGlobalTest);
         }
@@ -74,7 +74,8 @@ namespace TestProject
             Assert.NotNull(response.GrossErrorDetection);
             Assert.True(response.GrossErrorDetection.HasSuspectedError);
             Assert.True(response.GrossErrorDetection.SuspectedFlowIds.Count >= 2);
-            Assert.Contains("X2", response.GrossErrorDetection.SuspectedFlowIds);
+            Assert.Contains("X5", response.GrossErrorDetection.SuspectedFlowIds);
+            Assert.Contains("X4", response.GrossErrorDetection.SuspectedFlowIds);
         }
 
         [Fact]
@@ -183,7 +184,7 @@ namespace TestProject
             Assert.True(response.GrossErrorDetection.HasSuspectedError);
             Assert.Equal(nameof(TreeSearchGrossErrorDetectionStrategy), response.GrossErrorDetection.StrategyName);
             Assert.Equal(2, response.GrossErrorDetection.SuspectedFlowIds.Count);
-            Assert.Contains("X2", response.GrossErrorDetection.SuspectedFlowIds);
+            Assert.Contains("X5", response.GrossErrorDetection.SuspectedFlowIds);
             Assert.Contains("X4", response.GrossErrorDetection.SuspectedFlowIds);
             Assert.True(response.GrossErrorDetection.BestGlobalTestAfterExclusion <= 1.0);
             Assert.True(response.GrossErrorDetection.EvaluatedTreeNodes >= 2);
@@ -500,6 +501,88 @@ namespace TestProject
                 Assert.NotNull(res.GrossErrorDetection);
                 Assert.Equal(["X2", "X6"], res.GrossErrorDetection.SuspectedFlowIds.OrderBy(id => id).ToArray());
             });
+        }
+
+        [Fact]
+        public void InjectSensorError_ShiftsValueToleranceAndMetrologicalBounds()
+        {
+            var baseline = TestData.Test1Request().Flows.Single(flow => flow.Id == "X5");
+            var shifted = TestData.Test1WithGrossMeasurementError().Flows.Single(flow => flow.Id == "X5");
+
+            Assert.Equal(baseline.Value + 5.0, shifted.Value, 4);
+            Assert.True(shifted.Tolerance > baseline.Tolerance);
+            Assert.Equal(baseline.Tolerance / baseline.Value, shifted.Tolerance / shifted.Value, 3);
+            Assert.True(shifted.Min > baseline.Min);
+            Assert.True(shifted.Max > baseline.Max);
+            Assert.InRange(shifted.Value - shifted.Tolerance, shifted.Min, shifted.Max);
+            Assert.InRange(shifted.Value + shifted.Tolerance, shifted.Min, shifted.Max);
+
+            var scenario = LargePlantGenerator.Generate(
+                nodeCount: 40,
+                flowCount: 160,
+                grossErrorCount: 2,
+                grossErrorMagnitude: 40.0,
+                seed: 42);
+
+            foreach (var flowId in scenario.InjectedErrorFlowIds)
+            {
+                var trueFlow = scenario.TrueBalancedFlows.Single(flow => flow.Id == flowId);
+                var corruptedFlow = scenario.Request.Flows.Single(flow => flow.Id == flowId);
+
+                Assert.Equal(trueFlow.Value + 40.0, corruptedFlow.Value, 4);
+                Assert.True(corruptedFlow.Tolerance > trueFlow.Tolerance);
+                Assert.Equal(trueFlow.Tolerance / trueFlow.Value, corruptedFlow.Tolerance / corruptedFlow.Value, 3);
+                Assert.True(corruptedFlow.Min > trueFlow.Min);
+                Assert.True(corruptedFlow.Max > trueFlow.Max);
+                Assert.InRange(corruptedFlow.Value, corruptedFlow.Min, corruptedFlow.Max);
+            }
+        }
+
+        [Fact]
+        public void Solve_StrictMetrologicalBounds_NormalDataPasses_GrossErrorIsBlockedAndDetected()
+        {
+            var service = new BalanceService();
+
+            var normalResponse = service.Solve(TestData.Test1WithStrictMetrologicalBounds(withGrossError: false));
+            Assert.Equal("Оптимальное решение найдено", normalResponse.Status);
+            Assert.NotNull(normalResponse.GlobalTest);
+            Assert.True(normalResponse.GlobalTest.Passed);
+            Assert.All(normalResponse.BalancedFlows, flow => Assert.InRange(flow.Value, flow.Min - 1e-6, flow.Max + 1e-6));
+
+            var errorRequest = TestData.Test1WithStrictMetrologicalBounds(withGrossError: true);
+            var errorResponse = service.Solve(errorRequest);
+
+            Assert.Equal("Оптимальное решение не найдено", errorResponse.Status);
+            Assert.NotNull(errorResponse.GlobalTest);
+            Assert.False(errorResponse.GlobalTest.Passed);
+            Assert.NotNull(errorResponse.GrossErrorDetection);
+            Assert.True(errorResponse.GrossErrorDetection.HasSuspectedError);
+            Assert.Equal("X5", errorResponse.GrossErrorDetection.SuspectedFlowId);
+        }
+
+        [Fact]
+        public void Solve_ShiftedMetrologicalBoundsOnFaultySensor_ActivatesQpConstraintsAndDetectsError()
+        {
+            var request = TestData.Test1WithGrossMeasurementError();
+            var x5 = request.Flows.Single(flow => flow.Id == "X5");
+            x5.Min = Math.Round(x5.Value - x5.Tolerance, 4);
+            x5.Max = Math.Round(x5.Value + x5.Tolerance, 4);
+
+            var service = new BalanceService();
+            var response = service.Solve(request);
+
+            Assert.Equal("Оптимальное решение найдено", response.Status);
+            Assert.All(response.BalancedFlows, flow => Assert.InRange(flow.Value, flow.Min - 1e-6, flow.Max + 1e-6));
+            Assert.Equal(x5.Min, GetValue(response, "X5"), 4);
+            Assert.Equal(0, Balance(response, "N1"), 6);
+            Assert.Equal(0, Balance(response, "N2"), 6);
+            Assert.Equal(0, Balance(response, "N3"), 6);
+
+            Assert.NotNull(response.GlobalTest);
+            Assert.False(response.GlobalTest.Passed);
+            Assert.NotNull(response.GrossErrorDetection);
+            Assert.True(response.GrossErrorDetection.HasSuspectedError);
+            Assert.Equal("X5", response.GrossErrorDetection.SuspectedFlowId);
         }
 
         private sealed class CountingBalanceService(IBalanceService inner) : IBalanceService
